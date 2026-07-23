@@ -1,0 +1,51 @@
+name: Header QA
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Bender header_qa_runs.id"
+        required: true
+      sites_json:
+        description: 'JSON array of { site_id, url }'
+        required: true
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      RUN_ID: ${{ inputs.run_id }}
+      SITES_JSON: ${{ inputs.sites_json }}
+      LOVABLE_API_KEY: ${{ secrets.LOVABLE_API_KEY }}
+      CALLBACK_URL: ${{ secrets.HEADER_QA_CALLBACK_URL }}
+      CALLBACK_TOKEN: ${{ secrets.HEADER_QA_CALLBACK_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install deps
+        run: |
+          npm init -y >/dev/null 2>&1 || true
+          npm install --no-audit --no-fund \
+            playwright@1.47.0 \
+            node-fetch@3
+
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium
+
+      - name: Run audit
+        run: node runner.mjs
+
+      - name: Notify run done
+        if: always()
+        run: |
+          if [ "${{ job.status }}" = "success" ]; then EVENT=run_done; else EVENT=run_failed; fi
+          curl -sS -X POST "$CALLBACK_URL" \
+            -H "Content-Type: application/json" \
+            -H "x-callback-token: $CALLBACK_TOKEN" \
+            -d "{\"run_id\":\"$RUN_ID\",\"event\":\"$EVENT\"}" || true
+
